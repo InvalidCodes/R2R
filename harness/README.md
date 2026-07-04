@@ -18,9 +18,9 @@ pytest                               # pure-python tests run everywhere
 
 1. **Closed-loop rollout produces trajectories**
    ```bash
-   # on the A100 box: two vLLM servers on one card
-   vllm serve Qwen/Qwen3-VL-8B-Instruct    --port 8001 --gpu-memory-utilization 0.45
-   vllm serve xwk123/MobileWorld-html-8B   --port 8002 --gpu-memory-utilization 0.45
+   # on the A100 box: one model per card
+   CUDA_VISIBLE_DEVICES=0 vllm serve xwk123/MobileWorld-html-8B  --port 8002
+   CUDA_VISIBLE_DEVICES=1 vllm serve Qwen/Qwen3-VL-8B-Instruct   --port 8001
    python -m r2r.rollout --init-png <androidcontrol_first_frame.png> --task "..."
    # loop logic testable anywhere first: python -m r2r.rollout --stub
    ```
@@ -48,14 +48,15 @@ pytest                               # pure-python tests run everywhere
 - [ ] Partition GUI-Odyssey / unused AndroidControl/AITZ ids via
       `python -m r2r.partition` and commit the split JSONs (doc 7.1 纪律 3).
 
-## Single-A100 plan (doc 7.6)
+## Two-A100 plan (doc 7.6)
 
-- rollout: both models on one card (0.45/0.45), batch across episodes;
+- rollout: one model per card (commands above), batch across episodes;
   pilot 10–20K transitions for the gate, scale later.
-- gate SFT: full-param + 8-bit Adam + grad checkpointing (freeze vision tower
-  as fallback); run one LoRA control on the same data — if LoRA reproduces the
-  offline-drop direction, all post-gate arms standardize on LoRA.
-- full arm matrix (~60 SFT runs + ~60 online evals) does NOT fit one card in
-  the timeline — rent 4–8 cards after the gate passes (LoRA = one card per
-  run, embarrassingly parallel).
-- judge runs through an API, never on the A100.
+- gate SFT: full-param across both cards (FSDP/ZeRO-3 + 8-bit Adam + grad
+  checkpointing); run one LoRA control on the same data — if LoRA reproduces
+  the offline-drop direction, all post-gate arms standardize on LoRA.
+- full arm matrix (~60 SFT runs + ~60 online evals) is still tight on two
+  cards (LoRA stream ≈1 week, and online-eval serving needs a card) — rent ~4
+  cards for the sweep week (7/14–7/21) after the gate passes.
+- judge = **GPT-5.4 API** (same as MWM; `filter.judge_id` logged); the swap
+  protocol in `r2r.judge` stays as a budget fallback. Never on the A100s.
