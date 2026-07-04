@@ -603,19 +603,68 @@ Week 3-4:
 
 ### 7.6 工程与基础设施
 
-**渲染器——必须容器化。**Playwright 官方镜像为基底，补齐字体（含 CJK）、断网、只读文件系统，一个容器同时解决确定性和沙箱两个问题。三个硬要求：
+实验不要先追求大而全，先把几个最容易翻车的工程点钉死。核心目标只有一个：同一份数据、同一份 HTML、同一套模型参数，在不同机器上跑出来的结果要可重复。
 
-1. **确定性**：固定 viewport 与 devicePixelRatio 并对齐 AndroidControl 截图分辨率、打包字体、禁动画、固定渲染等待策略。element boxes（getBoundingClientRect）、HTML 源码、viewport 元数据在同一渲染会话内同步导出。验收标准：同一 HTML 在两台机器上渲染，element box 零漂移。
-2. **坐标系**：CSS 像素 × DPR = 截图像素。所有坐标（click label、element box、repair 输出、注入 warp）统一到截图像素系；换算收敛成一个单点函数并写测试。
-3. **安全**：世界模型生成的 HTML 是不可信代码，可能带 `<script>` 和外链资源。渲染容器一律断网（外链黑洞）、剥离 script 标签（布局靠 CSS 应已足够；若发现生成 HTML 依赖 script 呈现视觉状态，再评估受控白名单）、无文件系统权限。
+**渲染器：必须放进容器。**
 
-**AndroidWorld 集群——必须容器化，或维护等效钉死的 AVD snapshot + 环境文档。**116 个任务，单遍单模拟器数小时；主线 15 遍 + iso-budget 36 遍 + OS-Genesis 缩减臂 9 遍（合计 ~60 遍）必须并行 8–16 个模拟器。模拟器要 KVM（裸机或开嵌套虚拟化的机器），容器加 `--device /dev/kvm`，snapshot 打进镜像。每个任务用固定 snapshot 重置、钉死 APK 版本、留意日期敏感任务、统一重试策略——flakiness 不处理，3 个点的效应量会淹没在噪声里。
+world model 会输出 HTML，我们要把 HTML 渲染成截图，再从截图和 DOM 里拿按钮、文字框等元素的位置。这个环节如果不固定，很容易把普通工程误差误认为模型错误。例如字体不同会让按钮宽度变，DPR 不同会让坐标缩放错，网页脚本和外链资源也会让同一个 HTML 在两台机器上长得不一样。
 
-**训练与推理——conda/uv 即可，容器化随意。**rollout 用 vLLM 批量推理（规模见 7.5，几个 GPU 天）。SFT：全参 8B 需 ~8×80G，LoRA 一张 80G 就够。赶 AAAI 的做法：先用全参单独复现一次掉点现象（对齐 MWM），之后所有 arm 统一用选定 recipe——同一超参、同一训练步数、3 seeds；样本数配平主报、token 数配平放附录。arm 间内部一致比逐点对齐 MWM 更重要。checkpoint 选择协议必须预注册（固定步数，或统一按 held-out 离线指标选点，禁止各 arm 各自挑最好 checkpoint）——MWM 的 online SR 随训练延长从 45.0 回落到 41.6，选点自由度足以伪造 3 个点的效应。
+所以渲染器要做三件事：
 
-当前资源（2026-07-04 更新）：**2×A100-80G**。两卡方案：rollout 阶段一卡一模型（world model / action model 各占整卡，KV cache 充裕，按 episode 批推理），gate 用 1–2 万 transition 的 pilot 量；gate 复现用全参 SFT——两卡 FSDP/ZeRO-3 + 8-bit Adam + gradient checkpointing 已经够用（不再需要冻 vision tower 兜底），同数据加跑一个 LoRA 对照——LoRA 若同样复现掉点方向，gate 后全线 arms 统一 LoRA。完整矩阵（~60 个 SFT run + ~60 遍在线评测）两卡仍吃紧：纯 LoRA 流水约一周，且在线评测的 policy serving 还要占一张卡——gate 通过后仍建议租 ~4 张把 arm sweep 压进 7/14–7/21 一周内；judge 走 API 不占卡。
+1. **固定画面**：固定 viewport、DPR、字体、等待时间，禁动画。每次渲染同时保存截图、HTML、元素框和 viewport 元数据。验收标准是：同一个 HTML 在两台机器上渲染，元素框坐标完全一样。
+2. **统一坐标**：所有坐标最后都落到截图像素系。模型输出的归一化坐标、浏览器里的 CSS 坐标、截图里的像素坐标，只允许通过 `coords.py` 里的函数互相转换。
+3. **保证安全**：world model 生成的 HTML 不能信。渲染时断网、剥掉 `<script>`、不给文件系统权限。正常情况下布局应该靠 HTML/CSS 完成；如果后面发现某些页面必须靠脚本才能显示，再单独加白名单。
 
-**编排与可复现。**不上重型编排框架：JSONL manifest + 内容哈希（每条轨迹记 HTML hash、模型版本、采样参数、渲染器版本）+ 文件队列，这个规模足够，天然构成论文的可复现性声明。
+**AndroidWorld 评测：这是最大工程风险。**
+
+offline eval 只是算已有数据上的指标，比较容易控。online eval 要真的跑 AndroidWorld / MobileGym，成本和不稳定性都高很多。AndroidWorld 有 116 个任务，单个模拟器跑一遍可能要几个小时；主实验加预算曲线和缩减实验大约要跑 60 遍，不并行会来不及。
+
+实际需要的是 8–16 个 Android 模拟器并行跑。每个模拟器都要从固定 snapshot 启动，APK 版本要固定，任务重试规则要统一，日期敏感任务要特殊处理。模拟器最好放进容器；如果不容器化，也至少要有钉死的 AVD snapshot 和环境文档。机器需要 KVM，容器启动时要挂 `--device /dev/kvm`。
+
+这部分如果不稳定，几个百分点的效果差异会被模拟器随机失败淹没。
+
+**训练和推理：先跑 gate，再决定是否扩展。**
+
+rollout 阶段用两个模型：
+
+- action model：看截图和任务，决定下一步点哪里或输入什么。
+- world model：看当前截图和动作，生成下一屏 HTML。
+
+这两个模型都用 vLLM 起 OpenAI-compatible 服务。judge 不放在 A100 上跑，直接走 API。
+
+SFT 有两种路线：
+
+- **全参 SFT**：更接近 MWM 原实验，但显存和时间成本高。8B VLM 全参训练通常需要多张 80G 卡。
+- **LoRA SFT**：成本低很多，一张 80G 卡通常能跑，适合后面大规模实验矩阵。
+
+赶时间的策略是：
+
+1. 先用小规模 pilot 跑 1–2 万条 transition。
+2. 用这些数据做一次全参 SFT，确认能复现 MWM 的关键现象：synthetic trajectory 过滤后拿去训，offline 指标反而掉。
+3. 同一批数据再跑一个 LoRA 对照。
+4. 如果 LoRA 也能复现同样的掉点方向，后面的主实验统一用 LoRA，节省大量算力。
+
+所有 arm 必须用同一套训练 recipe：同一超参、同一训练步数、同一 checkpoint 选择规则、3 个 seed。不能每个 arm 各自挑最好 checkpoint，否则很容易把选择偏差当成方法有效。
+
+**当前资源：2×A100-80G。**
+
+两张卡的用法是：
+
+- rollout：一张卡跑 world model，一张卡跑 action model，按 episode 批量生成轨迹。
+- gate：先跑 1–2 万条 transition，不一上来跑完整矩阵。
+- SFT gate：两张卡尝试全参 SFT；同时用同一批数据跑一个 LoRA 对照。
+
+两张 A100 足够冲 gate，但不够舒服地跑完整矩阵。完整矩阵大约是 60 个 SFT run 加 60 遍 online eval；就算统一用 LoRA，两张卡也会很紧，而且 online eval 时 policy serving 还会占一张卡。合理做法是：gate 通过后再租 4 张左右的卡，把 arm sweep 并行压缩到一周内。
+
+**编排方式：不要上重型系统。**
+
+这个规模不需要 Kubernetes / Airflow。用简单文件队列和 JSONL manifest 就够：
+
+- 每条 transition 记录 episode、step、任务、动作、截图路径、HTML 路径；
+- 记录 HTML hash、截图 hash、模型版本、采样温度、渲染器版本；
+- 后续 filter、SFT、eval 都从 manifest 读。
+
+这样简单、好 debug，也天然形成论文里的可复现性说明。
 
 ## 8. Baseline
 
