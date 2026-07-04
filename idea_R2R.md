@@ -191,6 +191,8 @@ imagined trajectories -> MWM GPT filter -> arm-specific processing -> SFT
 
 这里的 `raw arm` 指“经过 MWM 原始 GPT filter 后直接 SFT”的 baseline，而不是完全未过滤数据。router、repair、recollect 只能加在这个公共 filter 之后；这样 arm 之间的主要差异才是本文的数据准入策略，而不是 filter 差异。完全不经过 GPT filter 的数据只作为次要 ablation，用来单独估计 MWM 原始 filter 的贡献。
 
+**judge 可替换（2026-07-04 定）**：filter 的语义是“GPT-5.4 式强模型 judge”，判官身份不是假设而是落盘字段（`filter.judge_id`）。预算或访问受限时可换 Qwen3.6 / Gemini-Flash 级模型，替换协议：≥500 条共享样本双判官对判，报 Cohen's kappa 与通过率差（harness `r2r.judge` 已实现）；换判官后 filtered-raw arm 的 offline 掉点方向必须复核仍成立。两个注意：判官尽量不与 action model 同家族（Qwen 判 Qwen 有自偏质疑，若用需在文中说明）；判官一律走 API，不占训练/rollout 的卡。appendix-D prompt 是否需要看截图，决定判官是否必须是 VLM——第一天从论文附录核对。
+
 需要区分两种过滤：本文管的是 imagined trajectory 进入 SFT 之前的 GPT filter；MWM 训练 world model checkpoint 时已经做过的过滤（图级去重、噪声删除、Gemini-3-Flash action-logic 校验、DINOv2 渲染保真度阈值）已经固化在 released checkpoint 里，不属于本文管线。
 
 ### Step 2：对 action 做 element anchoring
@@ -610,6 +612,8 @@ Week 3-4:
 **AndroidWorld 集群——必须容器化，或维护等效钉死的 AVD snapshot + 环境文档。**116 个任务，单遍单模拟器数小时；主线 15 遍 + iso-budget 36 遍 + OS-Genesis 缩减臂 9 遍（合计 ~60 遍）必须并行 8–16 个模拟器。模拟器要 KVM（裸机或开嵌套虚拟化的机器），容器加 `--device /dev/kvm`，snapshot 打进镜像。每个任务用固定 snapshot 重置、钉死 APK 版本、留意日期敏感任务、统一重试策略——flakiness 不处理，3 个点的效应量会淹没在噪声里。
 
 **训练与推理——conda/uv 即可，容器化随意。**rollout 用 vLLM 批量推理（规模见 7.5，几个 GPU 天）。SFT：全参 8B 需 ~8×80G，LoRA 一张 80G 就够。赶 AAAI 的做法：先用全参单独复现一次掉点现象（对齐 MWM），之后所有 arm 统一用选定 recipe——同一超参、同一训练步数、3 seeds；样本数配平主报、token 数配平放附录。arm 间内部一致比逐点对齐 MWM 更重要。checkpoint 选择协议必须预注册（固定步数，或统一按 held-out 离线指标选点，禁止各 arm 各自挑最好 checkpoint）——MWM 的 online SR 随训练延长从 45.0 回落到 41.6，选点自由度足以伪造 3 个点的效应。
+
+当前资源（2026-07-04）：**1×A100-80G**。单卡方案：rollout 双模型同卡（vLLM 各占 ~0.45 显存），按 episode 批推理，gate 用 1–2 万 transition 的 pilot 量；gate 复现用全参 + 8-bit Adam + gradient checkpointing（不够就冻 vision tower），同数据加跑一个 LoRA 对照——LoRA 若同样复现掉点方向，gate 后全线 arms 统一 LoRA。完整矩阵（~60 个 SFT run + ~60 遍在线评测）单卡在时间线内放不下：gate 通过后租 4–8 张并行铺开（LoRA 单卡一跑，天然并行）；judge 走 API 不占卡。
 
 **编排与可复现。**不上重型编排框架：JSONL manifest + 内容哈希（每条轨迹记 HTML hash、模型版本、采样参数、渲染器版本）+ 文件队列，这个规模足够，天然构成论文的可复现性声明。
 
