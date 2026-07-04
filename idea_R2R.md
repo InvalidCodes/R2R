@@ -575,7 +575,7 @@ by 2026-07-21:
         submit narrow AAAI version
 ```
 
-更新后的执行路径：
+更新后的执行路径（日级版本见仓库根 `TIMELINE.md`，2026-07-04 定稿，含逐日任务、三道门与砍单顺序）：
 
 ```text
 Week 1:
