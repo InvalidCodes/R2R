@@ -1,0 +1,30 @@
+[project]
+name = "r2r-harness"
+version = "0.1.0"
+description = "Repair-or-Recollect: synthetic GUI trajectory harness (MWM closed-loop rollout, render, inject, route)"
+requires-python = ">=3.10"
+dependencies = [
+    "playwright>=1.40",
+]
+
+[project.optional-dependencies]
+cloud = [
+    "openai>=1.40",          # OpenAI-compatible clients: vLLM endpoints + judge APIs
+    "huggingface_hub>=0.23", # asset downloads
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["r2r"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "renderer: needs playwright + chromium installed",
+]

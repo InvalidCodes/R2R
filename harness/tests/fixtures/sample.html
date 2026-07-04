@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设置</title>
+  <script src="https://cdn.example.com/should-be-stripped.js"></script>
+  <style>
+    body { margin: 0; font-family: sans-serif; background: #fafafa; }
+    .appbar { height: 56px; background: #1a73e8; color: #fff;
+              display: flex; align-items: center; padding: 0 16px; }
+    .row { display: flex; justify-content: space-between; padding: 18px 16px;
+           border-bottom: 1px solid #eee; font-size: 16px; }
+    .hero { background: url(https://cdn.example.com/hero.png); height: 40px; }
+  </style>
+</head>
+<body>
+  <div class="appbar">设置 Settings</div>
+  <div class="hero"></div>
+  <div class="row"><span>深色模式</span><span>关</span></div>
+  <div class="row"><span>Wi-Fi</span><span>已连接</span></div>
+  <button onclick="alert('x')"
+          style="position:absolute; left:100px; top:200px; width:120px; height:48px;">
+    确定 OK
+  </button>
+  <img src="https://cdn.example.com/icon.png" width="24" height="24" alt="icon">
+  <p style="padding:16px">帮助文档见 https://example.com/help</p>
+</body>
+</html>
