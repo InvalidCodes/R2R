@@ -39,6 +39,10 @@ pytest                               # pure-python tests run everywhere
 
 - [ ] `download.py --only mwm-dataset` on the A100 box (**156 GB**), read the
       "other" license terms; OS-Genesis is MIT.
+      If a large HF file download drops mid-stream, rerun the same command; the
+      downloader retries transient network errors and writes back into the same
+      `data/hf/<asset>` directory so Hugging Face can resume partial files.
+      For unstable links, lower concurrency, e.g. `--max-workers 2`.
 - [ ] Inspect `GUI-agent-main/` scripts inside the MWM dataset — replace
       `ACTION_PROMPT` / `WORLD_PROMPT` in `rollout.py` and `JUDGE_PROMPT` in
       `judge.py` with the exact templates (card + appendix D).
