@@ -15,7 +15,7 @@ PY
 curl -vI https://hf-mirror.com 2>&1 | egrep -i 'proxy|connected|uses proxy'
 
 然后每个 terminal 都先：
-conda activate r2r-vllm
+conda activate vllm
 cd ~/siton-data-620d2b6c6cf848f8b2c2bfbb645449fc/cxy/R2R
 再起服务：
 CUDA_VISIBLE_DEVICES=0 vllm serve data/hf/mwm-html \
